@@ -1,0 +1,7 @@
+out/
+projects/
+__pycache__/
+*.pyc
+.venv/
+.env
+*.local.json
