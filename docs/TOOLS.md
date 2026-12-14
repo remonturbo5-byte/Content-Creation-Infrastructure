@@ -44,7 +44,7 @@
 | Krita | رسم وديجيتال آرت | GPL-3.0 | https://github.com/KDE/krita |
 | Inkscape | تصميم فيكتور SVG | GPL-2.0 | https://github.com/inkscape/inkscape |
 | Scribus | بوسترات ومطبوعات | GPL-2.0 | https://github.com/scribusproject/scribus |
-| خطوط Google Fonts | خطوط عربية مجانية (Cairo, Tajawal, Almarai) | OFL-1.1 | https://fonts.google.com |
+| خطوط عربية | Tajawal (مرفوع في `Templates/fonts`) + Almarai، Noto Sans Arabic. ملاحظة: خط Cairo المتغيّر من Google Fonts بيرسم حروف منفصلة في Pillow، فمش بنستخدمه | OFL-1.1 | https://fonts.google.com |
 
 ## 4) الفيديو والأتمتة
 
