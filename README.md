@@ -62,6 +62,12 @@ python3 Templates/pipeline.py all      --job projects/ep-01/job.json
 
 ---
 
+## مسارات النص
+
+لو الحلقة ملهاش سكريبت مكتوب، النص بيتقرا من الكابشن المحروق في الماستر (قص الشريط السفلي + تجميع الفريمات المتشابهة + قراءة بصرية)، وwhisper-large-v3-turbo على Cloudflare Workers AI (مسار المكتب /api/asr-lv3) بيستخدم للتوقيتات والمقارنة بس — مش مصدر نص — وممنوع حرق أي نص من غير مراجعة. التفاصيل في [`docs/episode-text-without-script.md`](docs/episode-text-without-script.md).
+
+---
+
 ## القواعد
 
 - **مجاني ومفتوح المصدر بس.** ممنوع أي أداة مدفوعة أو اشتراك أو API بفلوس.
