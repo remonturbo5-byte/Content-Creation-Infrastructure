@@ -8,6 +8,7 @@ pipeline.py — مشغّل خط إنتاج المحتوى (مجاني بالكا
     python3 Templates/pipeline.py subs     --job projects/ep-01/job.json
     python3 Templates/pipeline.py scenes   --job projects/ep-01/job.json
     python3 Templates/pipeline.py assemble --job projects/ep-01/job.json
+    python3 Templates/pipeline.py burn     --job projects/ep-01/job.json
     python3 Templates/pipeline.py thumb    --job projects/ep-01/job.json
     python3 Templates/pipeline.py all      --job projects/ep-01/job.json
 
@@ -45,11 +46,14 @@ DEFAULT_JOB = {
     "fps": 30,
     "music": None,
     "music_volume": 0.15,
-    "font": "Templates/fonts/Cairo-Bold.ttf",
+    "font": "Templates/fonts/Tajawal-Bold.ttf",
     "thumb_title": "",
     "whisper_model": "small",
     "out_dir": None,
     "fit_to_audio": True,
+    "caption_font": None,
+    "caption_size": 18,
+    "caption_margin_v": 60,
 }
 
 
@@ -67,9 +71,9 @@ def need(cmd: str, hint: str = "") -> None:
         die(f"الأمر '{cmd}' مش موجود. {hint}")
 
 
-def sh(args: list[str]) -> None:
+def sh(args: list[str], cwd: Path | None = None) -> None:
     log("تنفيذ: " + " ".join(args[:6]) + (" ..." if len(args) > 6 else ""))
-    p = subprocess.run(args, capture_output=True, text=True)
+    p = subprocess.run(args, capture_output=True, text=True, cwd=str(cwd) if cwd else None)
     if p.returncode != 0:
         tail = (p.stderr or p.stdout or "").strip().splitlines()[-6:]
         die("فشل الأمر:\n  " + "\n  ".join(tail))
@@ -244,7 +248,14 @@ def cmd_subs(job: dict) -> None:
         die("مفيش voice.mp3 — شغّل مرحلة tts الأول")
 
     model = WhisperModel(job.get("whisper_model", "small"), device="cpu", compute_type="int8")
-    segments, _info = model.transcribe(str(voice), language=job.get("language", "ar"))
+    # نص السكريبت كـ prompt بيقلل أخطاء التفريغ في الكلمات المعروفة
+    hint = None
+    if job.get("script"):
+        sp = resolve(job, job["script"])
+        if sp.exists():
+            hint = plain_script(sp)[:800]
+    segments, _info = model.transcribe(str(voice), language=job.get("language", "ar"),
+                                       initial_prompt=hint)
 
     def stamp(t: float) -> str:
         h, rem = divmod(max(t, 0), 3600)
@@ -347,10 +358,79 @@ def cmd_assemble(job: dict) -> None:
         sh(["ffmpeg", "-y", "-i", str(silent), "-i", str(audio),
             "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
             "-shortest", str(final)])
+    shutil.copy(final, out / "final_nosubs.mp4")
     log(f"الفيديو جاهز: {final}")
 
 
-# --------------------------------------------------------------- 5) الغلاف
+# ------------------------------------------------- 5) حرق الترجمة على الفيديو
+def arabic_font_family(job: dict) -> str:
+    """اسم عائلة الخط للكابشن: من caption_font، أو من ملف الخط في job.json، أو أول خط عربي."""
+    if job.get("caption_font"):
+        return str(job["caption_font"])
+    if job.get("font") and job.get("caption_use_job_font"):
+        stem = resolve(job, job["font"]).stem  # Tajawal-Bold -> Tajawal
+        for suffix in ("-Bold", "-Regular", "-Medium", "-SemiBold", "-Black", "-Light"):
+            if stem.endswith(suffix):
+                stem = stem[: -len(suffix)]
+                break
+        if stem:
+            return stem
+    families = []
+    if shutil.which("fc-list"):
+        p = subprocess.run(["fc-list", ":lang=ar", "family"], capture_output=True, text=True)
+        for line in (p.stdout or "").splitlines():
+            name = line.split(",")[0].strip()
+            if name and name not in families:
+                families.append(name)
+    # خطوط مجرّبة بالعين على الكابشن المحروق (libass)
+    for pref in ("Noto Naskh Arabic", "Noto Sans Arabic", "DejaVu Sans",
+                 "Almarai", "Amiri", "Noto Kufi Arabic"):
+        for name in families:
+            if name.lower().startswith(pref.lower()):
+                return name
+    if families:
+        return families[0]
+    return "sans-serif"
+
+
+def cmd_burn(job: dict) -> None:
+    """بيحرق الترجمة جوه الفيديو (مش ملف srt لوحده)."""
+    need("ffmpeg", "ثبّته: sudo apt-get install -y ffmpeg")
+    out = job["_out"]
+    src = out / "final_nosubs.mp4"
+    if not src.exists():
+        src = out / "final.mp4"
+    if not src.exists():
+        die("مفيش فيديو يتحرق عليه — شغّل assemble الأول")
+    srt = out / "voice.srt"
+    target = out / "final.mp4"
+    if not srt.exists():
+        log("مفيش ترجمة — الفيديو هيفضل من غير كابشن")
+        if src != target:
+            shutil.copy(src, target)
+        return
+
+    family = arabic_font_family(job)
+    size = job.get("caption_size", 18)
+    margin = job.get("caption_margin_v", 60)
+    style = (f"FontName={family},FontSize={size},PrimaryColour=&H00FFFFFF,"
+             f"OutlineColour=&H00000000,BorderStyle=1,Outline=2.5,Shadow=0,"
+             f"Alignment=2,MarginV={margin}")
+    log(f"الكابشن بخط: {family} (حجم {size})")
+    fonts_dir = ROOT / "Templates" / "fonts"
+    sub_filter = f"subtitles={srt.name}:force_style='{style}'"
+    if fonts_dir.is_dir():
+        sub_filter = f"subtitles={srt.name}:fontsdir={fonts_dir}:force_style='{style}'"
+    sh([
+        "ffmpeg", "-y", "-i", src.name,
+        "-vf", sub_filter,
+        "-c:v", "libx264", "-crf", "20", "-preset", "veryfast",
+        "-c:a", "copy", target.name,
+    ], cwd=out)
+    log(f"الفيديو النهائي بالكابشن: {target}")
+
+
+# --------------------------------------------------------------- 6) الغلاف
 FONT_NAMES = [
     "NotoSansArabic-Regular.ttf", "NotoSansArabic-Bold.ttf",
     "Cairo-Bold.ttf", "Cairo-Regular.ttf",
@@ -361,9 +441,9 @@ FONT_NAMES = [
 def font_candidates(job: dict):
     """أول خط متاح: الخط المطلوب في job.json، بعده خطوط المستودع، بعده خطوط النظام."""
     seen = []
+    fonts_dir = ROOT / "Templates" / "fonts"
     if job.get("font"):
         seen.append(resolve(job, job["font"]))
-    fonts_dir = ROOT / "Templates" / "fonts"
     if fonts_dir.is_dir():
         seen.extend(sorted(fonts_dir.glob("*.ttf")))
     for name in FONT_NAMES:
@@ -400,10 +480,21 @@ def cmd_thumb(job: dict) -> None:
         log("مفيش خط عربي متاح — هستخدم الخط الافتراضي (العربي ممكن يطلع مربعات)")
         font = ImageFont.load_default()
     wrapped = textwrap.fill(title, width=18)
-    box = draw.multiline_textbbox((0, 0), wrapped, font=font, spacing=size // 3, align="center")
-    tw, th = box[2] - box[0], box[3] - box[1]
-    draw.multiline_text(((w - tw) / 2, (h - th) / 2), wrapped, font=font,
-                        fill=(255, 255, 255), spacing=size // 3, align="center")
+    lines = wrapped.splitlines()
+
+    spacing = size // 3
+    heights = []
+    widths = []
+    for line in lines:
+        b = draw.textbbox((0, 0), line, font=font)
+        widths.append(b[2] - b[0])
+        heights.append(b[3] - b[1])
+    tw = max(widths) if widths else 0
+    th = sum(heights) + spacing * (len(lines) - 1 if lines else 0)
+    y = (h - th) / 2
+    for line, lw, lh in zip(lines, widths, heights):
+        draw.text(((w - lw) / 2, y), line, font=font, fill=(255, 255, 255))
+        y += lh + spacing
     out = job["_out"] / "thumb.png"
     img.save(out)
     log(f"الغلاف جاهز: {out}")
@@ -415,10 +506,11 @@ STAGES = {
     "subs": cmd_subs,
     "scenes": cmd_scenes,
     "assemble": cmd_assemble,
+    "burn": cmd_burn,
     "thumb": cmd_thumb,
 }
 
-ALL_ORDER = ["validate", "tts", "subs", "scenes", "assemble", "thumb"]
+ALL_ORDER = ["validate", "tts", "subs", "scenes", "assemble", "burn", "thumb"]
 
 
 def main() -> None:
