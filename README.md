@@ -47,6 +47,19 @@ python3 Templates/pipeline.py all --job job.json
 
 المخرجات بتتحط في مجلد `out/` باسم المشروع.
 
+### شغل جاي من المكتب (فريق المونتاج)
+
+ملف `job.json` الجاي من المكتب بيتنفذ زي ما هو، من غير أي تعديل في الكود:
+
+```bash
+python3 Templates/pipeline.py validate --job projects/ep-01/job.json
+python3 Templates/pipeline.py all      --job projects/ep-01/job.json
+```
+
+المسارات النسبية بتتحل الأول جنب ملف `job.json` وبعدين من جذر المستودع. الناتج في `out/ep-01/final.mp4`.
+
+عقد التسليم كامل (الفريق بيبعت إيه والمستودع بيرجّع إيه): [`docs/OFFICE_MONTAGE.md`](docs/OFFICE_MONTAGE.md)
+
 ---
 
 ## القواعد
