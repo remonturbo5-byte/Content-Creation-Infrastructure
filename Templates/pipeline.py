@@ -259,18 +259,69 @@ def split_long_segments(segments, max_sec: float, max_words: int):
     return out
 
 
+def caption_segments(segments: list, job: dict, source: str) -> list:
+    """تقسيم + تحقق موحّد لمقاطع الكابشن، على مسار whisper ومسار subtitles."""
+    max_sec = float(job.get("max_caption_seconds", 5))
+    max_words = int(job.get("max_caption_words", 9))
+    if not segments:
+        die("مفيش مقاطع ترجمة خالص — اتأكد من الصوت أو من ملف الترجمة")
+    before = len(segments)
+    segments = split_long_segments(segments, max_sec, max_words)
+    longest = max((s.end - s.start) for s in segments)
+    if len(segments) < 2:
+        die(
+            f"الترجمة ({source}) طلعت مقطع واحد بس — الكابشن هيفضل ثابت على الشاشة ومش مقروء.\n"
+            "  الحل: اكتب النص في أكتر من سطر/جملة، أو جرّب whisper_model أكبر."
+        )
+    if longest > max_sec * 1.5:
+        die(
+            f"أطول مقطع {longest:.1f} ثانية (المسموح {max_sec:.0f}). الكابشن بالشكل ده هيتراكب.\n"
+            "  الحل: قصّر الجمل أو جرّب whisper_model أكبر."
+        )
+    if before != len(segments):
+        log(f"اتقسمت مقاطع طويلة: {before} ← {len(segments)}")
+    log(f"عدد المقاطع ({source}): {len(segments)} — أطول مقطع {longest:.1f} ثانية")
+    return segments
+
+
+def write_srt(segments: list, target: Path) -> None:
+    def stamp(t: float) -> str:
+        h, rem = divmod(max(t, 0), 3600)
+        m, s = divmod(rem, 60)
+        return f"{int(h):02d}:{int(m):02d}:{int(s):02d},{int((s - int(s)) * 1000):03d}"
+
+    with target.open("w", encoding="utf-8") as f:
+        for i, seg in enumerate(segments, 1):
+            f.write(f"{i}\n{stamp(seg.start)} --> {stamp(seg.end)}\n{str(seg.text).strip()}\n\n")
+
+
 def cmd_subs(job: dict) -> None:
     out = job["_out"]
     target = out / "voice.srt"
 
+    # ---------------- مسار الترجمة الجاهزة من المكتب
     if job.get("subtitles"):
         src = resolve(job, job["subtitles"])
         if not src.exists():
             die(f"ملف الترجمة '{src}' مش موجود")
-        shutil.copy(src, target)
-        log(f"الترجمة من المكتب جاهزة: {target}")
+        try:
+            import pysubs2  # type: ignore
+        except ImportError:
+            die("ثبّت المكتبة الأول: pip install pysubs2")
+        try:
+            subs = pysubs2.load(str(src))
+        except Exception as exc:  # noqa: BLE001
+            die(f"مش قادر أقرا ملف الترجمة '{src}': {exc}")
+        raw = [
+            SimpleNamespace(start=e.start / 1000.0, end=e.end / 1000.0, text=e.plaintext.strip())
+            for e in subs if e.plaintext.strip()
+        ]
+        segments = caption_segments(raw, job, "subtitles")
+        write_srt(segments, target)
+        log(f"الترجمة جاهزة: {target}")
         return
 
+    # ---------------- مسار التفريغ الآلي
     try:
         from faster_whisper import WhisperModel  # type: ignore
     except ImportError:
@@ -280,49 +331,16 @@ def cmd_subs(job: dict) -> None:
         die("مفيش voice.mp3 — شغّل مرحلة tts الأول")
 
     model = WhisperModel(job.get("whisper_model", "small"), device="cpu", compute_type="int8")
-    # نص السكريبت كـ prompt بيقلل أخطاء التفريغ في الكلمات المعروفة
+    # نص السكريبت كـ prompt بيقلل أخطاء التفريغ — ولازم يبقى سطر واحد
     hint = None
     if job.get("script"):
         sp = resolve(job, job["script"])
         if sp.exists():
-            # سطر واحد بس: السطور الجديدة بتخلّي التفريغ يرجع مقطع واحد طويل
             hint = plain_script(sp).replace("\n", " ")[:800]
     segments, _info = model.transcribe(str(voice), language=job.get("language", "ar"),
                                        initial_prompt=hint)
-    segments = list(segments)
-    if not segments:
-        die("التفريغ رجع صفر مقاطع — اتأكد إن الصوت فيه كلام")
-
-    max_sec = float(job.get("max_caption_seconds", 5))
-    max_words = int(job.get("max_caption_words", 9))
-    before = len(segments)
-    segments = split_long_segments(segments, max_sec, max_words)
-    longest = max((s.end - s.start) for s in segments)
-
-    # تحقق: الكابشن لازم يبقى أكتر من مقطع، وكل مقطع قصير ومقروء
-    if len(segments) < 2:
-        die(
-            "التفريغ طلع مقطع واحد بس — الكابشن هيفضل ثابت على الشاشة ومش مقروء.\n"
-            "  الحل: اتأكد إن نص السكريبت سطر واحد (initial_prompt)، أو جرّب "
-            "whisper_model أكبر، أو اقسم الصوت."
-        )
-    if longest > max_sec * 1.5:
-        die(
-            f"أطول مقطع {longest:.1f} ثانية (المسموح {max_sec:.0f}). الكابشن بالشكل ده هيتراكب.\n"
-            "  الحل: جرّب whisper_model أكبر أو قصّر التعليق."
-        )
-    if before != len(segments):
-        log(f"اتقسمت مقاطع طويلة: {before} ← {len(segments)}")
-    log(f"عدد المقاطع: {len(segments)} — أطول مقطع {longest:.1f} ثانية")
-
-    def stamp(t: float) -> str:
-        h, rem = divmod(max(t, 0), 3600)
-        m, s = divmod(rem, 60)
-        return f"{int(h):02d}:{int(m):02d}:{int(s):02d},{int((s - int(s)) * 1000):03d}"
-
-    with target.open("w", encoding="utf-8") as f:
-        for i, seg in enumerate(segments, 1):
-            f.write(f"{i}\n{stamp(seg.start)} --> {stamp(seg.end)}\n{seg.text.strip()}\n\n")
+    segments = caption_segments(list(segments), job, "whisper")
+    write_srt(segments, target)
     log(f"الترجمة جاهزة: {target}")
 
 
