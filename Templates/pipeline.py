@@ -22,11 +22,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import shutil
 import subprocess
 import sys
 import textwrap
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -54,6 +56,8 @@ DEFAULT_JOB = {
     "caption_font": None,
     "caption_size": 18,
     "caption_margin_v": 60,
+    "max_caption_seconds": 5,
+    "max_caption_words": 9,
 }
 
 
@@ -227,6 +231,34 @@ def cmd_tts(job: dict) -> None:
 
 
 # ------------------------------------------------------------ 2) الترجمة
+def split_long_segments(segments, max_sec: float, max_words: int):
+    """بيقسم أي مقطع طويل لمقاطع قصيرة مقروءة، والوقت بيتوزع بالنسبة لعدد الكلمات."""
+    out = []
+    for seg in segments:
+        dur = seg.end - seg.start
+        words = str(seg.text).split()
+        if dur <= max_sec and len(words) <= max_words:
+            out.append(seg)
+            continue
+        if not words:
+            continue
+        k = max(1, math.ceil(dur / max_sec), math.ceil(len(words) / max_words))
+        k = min(k, len(words))
+        per = len(words) / k
+        for i in range(k):
+            a = int(round(i * per))
+            b = int(round((i + 1) * per)) if i < k - 1 else len(words)
+            chunk = words[a:b]
+            if not chunk:
+                continue
+            out.append(SimpleNamespace(
+                start=seg.start + dur * (a / len(words)),
+                end=seg.start + dur * (b / len(words)),
+                text=" ".join(chunk),
+            ))
+    return out
+
+
 def cmd_subs(job: dict) -> None:
     out = job["_out"]
     target = out / "voice.srt"
@@ -253,9 +285,35 @@ def cmd_subs(job: dict) -> None:
     if job.get("script"):
         sp = resolve(job, job["script"])
         if sp.exists():
-            hint = plain_script(sp)[:800]
+            # سطر واحد بس: السطور الجديدة بتخلّي التفريغ يرجع مقطع واحد طويل
+            hint = plain_script(sp).replace("\n", " ")[:800]
     segments, _info = model.transcribe(str(voice), language=job.get("language", "ar"),
                                        initial_prompt=hint)
+    segments = list(segments)
+    if not segments:
+        die("التفريغ رجع صفر مقاطع — اتأكد إن الصوت فيه كلام")
+
+    max_sec = float(job.get("max_caption_seconds", 5))
+    max_words = int(job.get("max_caption_words", 9))
+    before = len(segments)
+    segments = split_long_segments(segments, max_sec, max_words)
+    longest = max((s.end - s.start) for s in segments)
+
+    # تحقق: الكابشن لازم يبقى أكتر من مقطع، وكل مقطع قصير ومقروء
+    if len(segments) < 2:
+        die(
+            "التفريغ طلع مقطع واحد بس — الكابشن هيفضل ثابت على الشاشة ومش مقروء.\n"
+            "  الحل: اتأكد إن نص السكريبت سطر واحد (initial_prompt)، أو جرّب "
+            "whisper_model أكبر، أو اقسم الصوت."
+        )
+    if longest > max_sec * 1.5:
+        die(
+            f"أطول مقطع {longest:.1f} ثانية (المسموح {max_sec:.0f}). الكابشن بالشكل ده هيتراكب.\n"
+            "  الحل: جرّب whisper_model أكبر أو قصّر التعليق."
+        )
+    if before != len(segments):
+        log(f"اتقسمت مقاطع طويلة: {before} ← {len(segments)}")
+    log(f"عدد المقاطع: {len(segments)} — أطول مقطع {longest:.1f} ثانية")
 
     def stamp(t: float) -> str:
         h, rem = divmod(max(t, 0), 3600)
