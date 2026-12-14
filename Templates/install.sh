@@ -19,6 +19,27 @@ python3 -m pip install -r requirements.txt
 echo "==> تجهيز مجلدات المشروع"
 mkdir -p out projects Templates/fonts
 
+echo "==> تنزيل الخط العربي (Tajawal-Bold, OFL-1.1)"
+FONT_DIR="Templates/fonts"
+FONT_FILE="$FONT_DIR/Tajawal-Bold.ttf"
+FONT_SHA="0342ab6b74b6bd1b4b5bf7beda45a9734a2b3147a31e8a3a45b6a3417a52d9d7"
+FONT_URL="https://raw.githubusercontent.com/google/fonts/main/ofl/tajawal/Tajawal-Bold.ttf"
+
+if [ -f "$FONT_FILE" ] && [ "$(sha256sum "$FONT_FILE" | cut -d' ' -f1)" = "$FONT_SHA" ]; then
+  echo "    الخط موجود بالفعل."
+else
+  curl -fsSL -o "$FONT_FILE" "$FONT_URL" || echo "    تعذّر التنزيل — هيتم استخدام خط عربي من النظام"
+  if [ -f "$FONT_FILE" ]; then
+    got="$(sha256sum "$FONT_FILE" | cut -d' ' -f1)"
+    if [ "$got" != "$FONT_SHA" ]; then
+      echo "    تحذير: بصمة الخط مش مطابقة ($got) — هستخدم خط النظام بدل منه"
+      rm -f "$FONT_FILE"
+    else
+      echo "    الخط نزل والبصمة مطابقة."
+    fi
+  fi
+fi
+
 echo ""
 echo "تم. جرّب:"
 echo "  cp Templates/job.example.json job.json"
