@@ -1,0 +1,45 @@
+name: content-pipeline
+
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: "المرحلة: tts | subs | scenes | assemble | thumb | all"
+        required: true
+        default: "all"
+      job:
+        description: "مسار ملف الشغل"
+        required: true
+        default: "job.json"
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: سحب الكود
+        uses: actions/checkout@v4
+
+      - name: تجهيز بايثون
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: تثبيت FFmpeg
+        run: sudo apt-get update -y && sudo apt-get install -y ffmpeg
+
+      - name: تثبيت المكتبات
+        run: pip install -r requirements.txt
+
+      - name: تشغيل المرحلة
+        run: python3 Templates/pipeline.py "${{ inputs.stage }}" --job "${{ inputs.job }}"
+
+      - name: رفع المخرجات
+        uses: actions/upload-artifact@v4
+        with:
+          name: outputs
+          path: out/
+          if-no-files-found: warn
