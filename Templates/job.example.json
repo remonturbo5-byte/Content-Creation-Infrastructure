@@ -1,19 +1,19 @@
 {
   "project": "episode-01",
   "script": "script.md",
+  "scenes": "scenes",
+  "voice_file": null,
+  "subtitles": null,
   "voice": "ar-EG-SalmaNeural",
   "rate": "+0%",
   "language": "ar",
-  "scenes": [
-    "scenes/01.png",
-    "scenes/02.png",
-    "scenes/03.png"
-  ],
   "seconds_per_scene": 6,
   "resolution": "1080x1920",
   "fps": 30,
   "music": null,
+  "music_volume": 0.15,
   "font": "Templates/fonts/Cairo-Bold.ttf",
   "thumb_title": "عنوان الفيديو",
-  "whisper_model": "small"
+  "whisper_model": "small",
+  "out_dir": null
 }
