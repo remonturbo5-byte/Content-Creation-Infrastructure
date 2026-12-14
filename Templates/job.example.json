@@ -12,7 +12,7 @@
   "fps": 30,
   "music": null,
   "music_volume": 0.15,
-  "font": "Templates/fonts/Cairo-Bold.ttf",
+  "font": "Templates/fonts/Tajawal-Bold.ttf",
   "thumb_title": "عنوان الفيديو",
   "whisper_model": "small",
   "out_dir": null
