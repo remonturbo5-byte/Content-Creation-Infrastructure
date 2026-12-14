@@ -26,7 +26,7 @@
 1. **فكرة وسكريبت** → `Scripts/` → ملف `script.md`
 2. **صوت** → `Audio/` → `voice.mp3` + `voice.srt` (ترجمة بتوقيتات)
 3. **صور/مشاهد** → `Visuals/` → `scene-01.png` ...
-4. **فيديو نهائي** → `Video_Automation/` → `final.mp4`
+4. **فيديو نهائي** → `Video_Automation/` → `final.mp4` (بالكابشن محروق جوه الفيديو)
 
 كل مرحلة ليها أمر جاهز في `Templates/pipeline.py`.
 
